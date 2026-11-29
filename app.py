@@ -5,7 +5,6 @@ import numpy as np
 import matplotlib.pyplot as plt
 import japanize_matplotlib
 import unicodedata
-import re
 import math
 import os
 import requests
@@ -167,8 +166,40 @@ st.markdown("""
 
 
 # -------------------------
-# 1. データベース読み込み
+# 1. テキスト分割＆データベース読み込み
 # -------------------------
+def split_ingredients(text):
+    """カッコ内のカンマおよび化学名の位置番号カンマ（1,6- / 2,4- / N,N- 等）を保護して分割"""
+    result = []
+    current = []
+    depth = 0
+    n = len(text)
+    for i, ch in enumerate(text):
+        if ch in '([（［':
+            depth += 1
+            current.append(ch)
+        elif ch in ')]）］':
+            depth = max(0, depth - 1)
+            current.append(ch)
+        elif ch in ',、' and depth == 0:
+            prev_ch = text[i - 1] if i > 0 else ''
+            next_ch = text[i + 1] if i + 1 < n else ''
+            is_locant_num = prev_ch.isdigit() and next_ch.isdigit()
+            is_locant_nn = (prev_ch in 'NnＮｎ') and (next_ch in 'NnＮｎ') and (i + 2 < n and text[i + 2] in '-－')
+            if is_locant_num or is_locant_nn:
+                current.append(ch)
+            else:
+                token = ''.join(current).strip()
+                if token:
+                    result.append(token)
+                current = []
+        else:
+            current.append(ch)
+    token = ''.join(current).strip()
+    if token:
+        result.append(token)
+    return result
+
 @st.cache_data(ttl=60)
 def load_database():
     db_list = []
@@ -182,11 +213,10 @@ def load_database():
                 
             for _, row in df.iterrows():
                 rep_name = str(row['代表名']).strip()
-                # カッコ内のカンマでは分割しない
-                raw_aliases = [alias.strip() for alias in re.split(r',\s*(?![^\(]*\))', str(row['別名リスト'])) if alias.strip()]
+                raw_aliases = split_ingredients(str(row['別名リスト']))
                 search_aliases = list(dict.fromkeys([rep_name] + raw_aliases))
                 
-                # 区分列の読み込み（未記入や列未追加時は '通常' として扱う）
+                # 区分列の読み込み（未記入時は '通常'）
                 category = '通常'
                 if '区分' in df.columns and pd.notna(row['区分']) and str(row['区分']).strip():
                     category = str(row['区分']).strip()
@@ -351,7 +381,7 @@ search_filter = st.sidebar.text_input("データベース内を検索", placehol
 with st.sidebar.expander("登録済み全成分リスト", expanded=True):
     for item in db_data:
         if not search_filter or normalize_text(search_filter) in normalize_text(item['代表名']) or any(normalize_text(search_filter) in normalize_text(a) for a in item['別名リスト']):
-            cat_tag = " `[開始剤]`" if item['区分'] == '開始剤' else ""
+            cat_tag = f" `[{item['区分']}]`" if item['区分'] in ('開始剤', '安定剤') else ""
             st.caption(f"・**{item['代表名']}** ({item['表示用別名']}){cat_tag}")
 
 st.markdown("<h1>成分から導き出す、次世代の安全性評価プロファイル</h1>", unsafe_allow_html=True)
@@ -369,8 +399,7 @@ with col2:
     st.button("CLEAR", on_click=clear_text)
 
 if analyze_submitted:
-    split_pattern = r'[,、]\s*(?![^\(]*\))'
-    parsed_components = [c.strip() for c in re.split(split_pattern, input_text) if c.strip()]
+    parsed_components = split_ingredients(input_text)
     
     if not parsed_components:
         st.warning("成分が入力されていません。")
@@ -451,8 +480,9 @@ if analyze_submitted:
             
         st.markdown("<h3 style='color:#333; font-weight:400; letter-spacing:1px; margin-bottom:15px;'>01. 総合評価プロファイル</h3>", unsafe_allow_html=True)
         
-        # ★ 浸透リスク（最小MW）は光重合開始剤を除外して評価（開始剤のみ入力時は全成分対象）
-        df_mw_target = df_matched[df_matched['区分'] != '開始剤']
+        # ★ 浸透リスク（最小MW）は微量配合成分（光重合開始剤・安定剤）を除外して評価
+        #   ※揮発性溶剤は皮膚バリア破壊・浸透促進リスクを考慮し厳格に評価対象へ含める
+        df_mw_target = df_matched[~df_matched['区分'].isin(['開始剤', '安定剤'])]
         if df_mw_target.empty:
             df_mw_target = df_matched
 
@@ -474,7 +504,7 @@ if analyze_submitted:
         col2.metric("アレルギー (最低EC3)", f"{worst_ec3} %", f"原因: {worst_ec3_name}", delta_color="inverse")
         col3.metric("刺激リスク (最高PII)", f"{worst_pii}", f"原因: {worst_pii_name}", delta_color="inverse")
         
-        st.markdown("<p style='font-size: 11px; color: #888; margin-top: 8px; margin-bottom: 12px;'>※総合評価における浸透リスク（最小MW）は、主成分である樹脂・モノマー等の設計を正確に評価するため、微量配合成分である光重合開始剤を除外して算出しています。</p>", unsafe_allow_html=True)
+        st.markdown("<p style='font-size: 11px; color: #888; margin-top: 8px; margin-bottom: 12px;'>※総合評価における浸透リスク（最小MW）は、主成分である樹脂・モノマー等の設計を正確に評価するため、微量配合成分である光重合開始剤および安定剤（重合禁止剤）を除外して算出しています。なお、揮発性溶剤による皮膚バリア破壊・浸透促進リスクは評価対象に含めています。</p>", unsafe_allow_html=True)
         
         if total_risk_idx < 25.0 and max(ts1, ts2, ts3) >= 8.0:
             st.warning("⚠️ **単一リスク突出警告**: 総合リスクは低めですが、特定のリスク項目が極めて高い水準にあります。")
