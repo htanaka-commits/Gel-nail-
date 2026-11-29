@@ -381,7 +381,7 @@ search_filter = st.sidebar.text_input("データベース内を検索", placehol
 with st.sidebar.expander("登録済み全成分リスト", expanded=True):
     for item in db_data:
         if not search_filter or normalize_text(search_filter) in normalize_text(item['代表名']) or any(normalize_text(search_filter) in normalize_text(a) for a in item['別名リスト']):
-            cat_tag = f" `[{item['区分']}]`" if item['区分'] in ('開始剤', '安定剤') else ""
+            cat_tag = f" `[{item['区分']}]`" if item['区分'] in ('開始剤', '安定剤', '基剤') else ""
             st.caption(f"・**{item['代表名']}** ({item['表示用別名']}){cat_tag}")
 
 st.markdown("<h1>成分から導き出す、次世代の安全性評価プロファイル</h1>", unsafe_allow_html=True)
@@ -480,17 +480,22 @@ if analyze_submitted:
             
         st.markdown("<h3 style='color:#333; font-weight:400; letter-spacing:1px; margin-bottom:15px;'>01. 総合評価プロファイル</h3>", unsafe_allow_html=True)
         
-        # ★ 浸透リスク（最小MW）は微量配合成分（光重合開始剤・安定剤）を除外して評価
+        # ★ 浸透リスク（最小MW）は微量配合成分（開始剤・安定剤）および水性安全基剤（基剤）を除外
         #   ※揮発性溶剤は皮膚バリア破壊・浸透促進リスクを考慮し厳格に評価対象へ含める
-        df_mw_target = df_matched[~df_matched['区分'].isin(['開始剤', '安定剤'])]
+        df_mw_target = df_matched[~df_matched['区分'].isin(['開始剤', '安定剤', '基剤'])]
         if df_mw_target.empty:
             df_mw_target = df_matched
+
+        # ★ アレルギー（最低EC3）は極微量（ppmレベル）の安定剤（重合禁止剤）を除外（運用案B）
+        df_ec3_target = df_matched[df_matched['区分'] != '安定剤']
+        if df_ec3_target.empty:
+            df_ec3_target = df_matched
 
         worst_mw = df_mw_target['MW'].min()
         worst_mw_name = df_mw_target.loc[df_mw_target['MW'].idxmin()]['表示用名称']
         
-        worst_ec3 = df_matched['EC3'].min()
-        worst_ec3_name = df_matched.loc[df_matched['EC3'].idxmin()]['表示用名称']
+        worst_ec3 = df_ec3_target['EC3'].min()
+        worst_ec3_name = df_ec3_target.loc[df_ec3_target['EC3'].idxmin()]['表示用名称']
         
         worst_pii = df_matched['PII'].max()
         worst_pii_name = df_matched.loc[df_matched['PII'].idxmax()]['表示用名称']
@@ -504,7 +509,7 @@ if analyze_submitted:
         col2.metric("アレルギー (最低EC3)", f"{worst_ec3} %", f"原因: {worst_ec3_name}", delta_color="inverse")
         col3.metric("刺激リスク (最高PII)", f"{worst_pii}", f"原因: {worst_pii_name}", delta_color="inverse")
         
-        st.markdown("<p style='font-size: 11px; color: #888; margin-top: 8px; margin-bottom: 12px;'>※総合評価における浸透リスク（最小MW）は、主成分である樹脂・モノマー等の設計を正確に評価するため、微量配合成分である光重合開始剤および安定剤（重合禁止剤）を除外して算出しています。なお、揮発性溶剤による皮膚バリア破壊・浸透促進リスクは評価対象に含めています。</p>", unsafe_allow_html=True)
+        st.markdown("<p style='font-size: 11px; color: #888; margin-top: 8px; margin-bottom: 12px;'>※総合評価における浸透リスク（最小MW）は、主成分の設計を正確に評価するため光重合開始剤・安定剤・水性安全基剤を除外して算出しています（揮発性溶剤によるバリア破壊・浸透促進リスクは評価対象に含めています）。また、極微量（ppmレベル）配合の安定剤（重合禁止剤）は総合アレルギー（最低EC3）からも除外し、個別カードにて原体リスクを表示しています。</p>", unsafe_allow_html=True)
         
         if total_risk_idx < 25.0 and max(ts1, ts2, ts3) >= 8.0:
             st.warning("⚠️ **単一リスク突出警告**: 総合リスクは低めですが、特定のリスク項目が極めて高い水準にあります。")
