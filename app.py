@@ -7,34 +7,90 @@ import japanize_matplotlib
 import unicodedata
 import math
 import os
+import base64
 import requests
 import html
 
 # -------------------------
-# 0. ページ設定とハイエンド向けCSSデザイン
+# 0. 画像ヘルパー＆ページ設定
 # -------------------------
-st.set_page_config(page_title="ジェルネイル成分リスク評価シミュレーター", layout="wide")
+def find_image_path(stem):
+    for ext in (".png", ".jpg", ".jpeg", ".webp"):
+        path = stem + ext
+        if os.path.exists(path):
+            return path
+    return None
 
+def get_image_base64(path):
+    if not path or not os.path.exists(path):
+        return None
+    ext = os.path.splitext(path)[1].lower().lstrip(".")
+    mime = "jpeg" if ext in ("jpg", "jpeg") else ext
+    with open(path, "rb") as f:
+        encoded = base64.b64encode(f.read()).decode("utf-8")
+    return f"data:image/{mime};base64,{encoded}"
+
+ICON_PATH = find_image_path("cat_icon")
+MASCOT_PATH = find_image_path("cat_mascot")
+
+# ファビコン設定（cat_icon があれば使用、なければ肉球絵文字）
+page_icon_val = ICON_PATH if ICON_PATH else "🐾"
+st.set_page_config(
+    page_title="ジェルネイル成分リスク評価シミュレーター",
+    page_icon=page_icon_val,
+    layout="wide"
+)
+
+icon_b64 = get_image_base64(ICON_PATH)
+mascot_b64 = get_image_base64(MASCOT_PATH)
+
+# -------------------------
+# デザインCSS（案内猫＋ハイエンド調和デザイン）
+# -------------------------
 st.markdown("""
 <style>
     /* 全体の背景色とフォント */
     .stApp {
-        background-color: #F8F9FA;
+        background-color: #FAF8F5;
         font-family: 'Helvetica Neue', 'Yu Gothic', 'YuGothic', 'Hiragino Kaku Gothic ProN', sans-serif;
     }
     
+    /* サイドバーの温かみのあるダークトーン */
+    section[data-testid="stSidebar"] {
+        background-color: #262422;
+    }
+    section[data-testid="stSidebar"] * {
+        color: #F3EFEA;
+    }
+    section[data-testid="stSidebar"] input {
+        background-color: #35322F !important;
+        color: #FFFFFF !important;
+        border: 1px solid #4A4642 !important;
+        border-radius: 10px !important;
+    }
+    section[data-testid="stSidebar"] [data-testid="stExpander"] {
+        background-color: #302D2A;
+        border: 1px solid #423E3A;
+        border-radius: 12px;
+    }
+    section[data-testid="stSidebar"] code {
+        background-color: #4A423B;
+        color: #F5DEC9;
+    }
+
     /* タイトルの洗練化 */
     h1 {
-        color: #111111;
-        font-weight: 300;
-        letter-spacing: 1.5px;
-        padding-bottom: 5px;
-        font-size: 28px !important;
+        color: #1F1D1B;
+        font-weight: 400;
+        letter-spacing: 1.2px;
+        padding-bottom: 4px;
+        font-size: 26px !important;
+        margin-bottom: 0 !important;
     }
     
     /* 解析ボタン */
     div[data-testid="column"]:nth-of-type(1) .stButton > button {
-        background: linear-gradient(to right, #232526, #414345);
+        background: linear-gradient(to right, #2B2826, #4A433E);
         color: white;
         border: none;
         border-radius: 30px;
@@ -42,20 +98,20 @@ st.markdown("""
         font-size: 15px;
         font-weight: 500;
         letter-spacing: 1px;
-        box-shadow: 0 8px 15px rgba(0,0,0,0.1);
+        box-shadow: 0 8px 15px rgba(38,36,34,0.12);
         transition: all 0.3s ease;
         width: 100%;
     }
     div[data-testid="column"]:nth-of-type(1) .stButton > button:hover {
-        box-shadow: 0 10px 20px rgba(0,0,0,0.15);
+        box-shadow: 0 10px 20px rgba(38,36,34,0.18);
         transform: translateY(-2px);
     }
 
     /* クリアボタン */
     div[data-testid="column"]:nth-of-type(2) .stButton > button {
-        background: transparent;
-        color: #414345;
-        border: 1px solid #C0C0C0;
+        background: #FFFFFF;
+        color: #4A433E;
+        border: 1px solid #D5CEC7;
         border-radius: 30px;
         padding: 12px 30px;
         font-size: 15px;
@@ -65,14 +121,14 @@ st.markdown("""
         width: 100%;
     }
     div[data-testid="column"]:nth-of-type(2) .stButton > button:hover {
-        border-color: #414345;
-        background: #F0F0F0;
+        border-color: #4A433E;
+        background: #F3EFEA;
     }
     
     /* テキスト入力エリア（製品名・成分表） */
     .stTextInput input, .stTextArea textarea {
         border-radius: 12px;
-        border: 1px solid #E0E0E0;
+        border: 1px solid #E2DDD7;
         background-color: #FFFFFF;
         padding: 12px 15px;
         font-size: 14px;
@@ -80,8 +136,8 @@ st.markdown("""
         box-shadow: inset 0 2px 5px rgba(0,0,0,0.01);
     }
     .stTextInput input:focus, .stTextArea textarea:focus {
-        border-color: #414345;
-        box-shadow: 0 0 0 1px #414345;
+        border-color: #4A433E;
+        box-shadow: 0 0 0 1px #4A433E;
     }
     
     /* メトリクス */
@@ -90,7 +146,7 @@ st.markdown("""
         border-radius: 16px;
         padding: 20px;
         box-shadow: 0 8px 25px rgba(0,0,0,0.03);
-        border: 1px solid rgba(0,0,0,0.02);
+        border: 1px solid #EFEAE4;
         border-left: none;
         text-align: center;
     }
@@ -104,7 +160,7 @@ st.markdown("""
     /* 個別成分のカードUI化 */
     div[data-testid="stVerticalBlock"] > div > div[data-testid="stVerticalBlockBorderWrapper"] {
         border-radius: 16px;
-        border: 1px solid #F0F0F0;
+        border: 1px solid #EFEAE4;
         box-shadow: 0 8px 25px rgba(0,0,0,0.03);
         background-color: #FFFFFF;
         padding: 10px;
@@ -216,7 +272,6 @@ def load_database():
                 raw_aliases = split_ingredients(str(row['別名リスト']))
                 search_aliases = list(dict.fromkeys([rep_name] + raw_aliases))
                 
-                # 区分列の読み込み（未記入時は '通常'）
                 category = '通常'
                 if '区分' in df.columns and pd.notna(row['区分']) and str(row['区分']).strip():
                     category = str(row['区分']).strip()
@@ -271,15 +326,35 @@ def get_risk_color_and_label(risk_idx):
     else:
         return "#e74c3c", "DANGER / 高リスク警戒"
 
+def get_cat_comment(risk_idx):
+    if risk_idx < 15.0:
+        return "マイルドな処方設計にゃ！皮膚への負担が抑えられた構成だにゃ🐾"
+    elif risk_idx < 40.0:
+        return "やや注意が必要な成分が含まれているにゃ。皮膚への付着を避けて丁寧に施術するにゃ🐾"
+    else:
+        return "高リスク成分が検出されたにゃ！皮膚付着・未硬化ジェルの拭き取り残しに十分警戒するにゃ🐾"
+
 def render_risk_bar(risk_idx):
     color, label = get_risk_color_and_label(risk_idx)
+    cat_comment = get_cat_comment(risk_idx)
+    cat_badge_html = ""
+    if mascot_b64:
+        cat_badge_html = f"""
+        <div style="display: flex; align-items: center; gap: 14px; margin-top: 20px; padding: 12px 18px; background-color: #FAF8F5; border-radius: 14px; border: 1px solid #EFEAE4;">
+            <img src="{mascot_b64}" style="width: 52px; height: 52px; border-radius: 50%; object-fit: cover; background: #FFFFFF; border: 2px solid {color}; flex-shrink: 0; margin: 0 !important;" />
+            <div>
+                <div style="font-size: 11px; font-weight: 700; color: #8C7A6B; letter-spacing: 1px;">データベース案内猫のひとこと</div>
+                <div style="font-size: 13px; color: #333333; margin-top: 2px;">{cat_comment}</div>
+            </div>
+        </div>
+        """
     bar_html = f"""
-    <div style="margin: 10px 0 30px 0; padding: 30px 35px; background: #ffffff; border-radius: 20px; box-shadow: 0 10px 40px rgba(0,0,0,0.04); border: 1px solid #F5F5F5;">
+    <div style="margin: 10px 0 30px 0; padding: 30px 35px; background: #ffffff; border-radius: 20px; box-shadow: 0 10px 40px rgba(0,0,0,0.04); border: 1px solid #EFEAE4;">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px;">
             <span style="font-size: 14px; font-weight: 600; color: #888; letter-spacing: 2px;">TOTAL RISK SCORE</span>
             <span style="font-size: 38px; font-weight: 300; color: {color}; line-height: 1;">{risk_idx}<span style="font-size: 20px; font-weight: 400; color: #BBBBBB; margin-left: 6px;">%</span></span>
         </div>
-        <div style="width: 100%; background-color: #F0F2F5; border-radius: 20px; height: 10px; overflow: hidden; position: relative;">
+        <div style="width: 100%; background-color: #F0EDE9; border-radius: 20px; height: 10px; overflow: hidden; position: relative;">
             <div style="width: {min(risk_idx, 100.0)}%; background-color: {color}; height: 100%; border-radius: 20px; transition: width 1s cubic-bezier(0.4, 0, 0.2, 1);"></div>
         </div>
         <div style="display: flex; justify-content: space-between; margin-top: 15px; font-size: 11px; font-weight: 500; letter-spacing: 1px;">
@@ -287,6 +362,7 @@ def render_risk_bar(risk_idx):
             <span style="color: {color}; font-weight: 700; letter-spacing: 1.5px;">{label}</span>
             <span style="color: #AAAAAA;">100% (極大リスク)</span>
         </div>
+        {cat_badge_html}
     </div>
     """
     st.markdown(bar_html, unsafe_allow_html=True)
@@ -331,7 +407,7 @@ def render_pdf_export_button():
         """
         <style>
         .print-btn {
-            background: linear-gradient(to right, #232526, #414345);
+            background: linear-gradient(to right, #2B2826, #4A433E);
             color: white;
             border: none;
             border-radius: 30px;
@@ -374,18 +450,56 @@ if 'product_name' not in st.session_state:
 if 'input_area' not in st.session_state:
     st.session_state['input_area'] = "ウレタンアクリレート, メタクリル酸2-ヒドロキシエチル, 酸化チタン, 赤色202号, TPO, 酢酸エチル"
 
-st.sidebar.title("📚 データベース情報")
-st.sidebar.info(f"現在 **{len(db_data)}種類** の成分が登録されています。")
+# --- サイドバー（GEL NAIL DB ＋ データベース案内猫） ---
+sidebar_logo_html = (
+    f'<img src="{icon_b64}" style="width: 38px; height: 38px; border-radius: 10px; background: #FFFFFF; padding: 2px; object-fit: contain;" />'
+    if icon_b64 else '<span style="font-size: 26px;">🐾</span>'
+)
+st.sidebar.markdown(f"""
+<div style="display: flex; align-items: center; gap: 10px; margin-bottom: 16px;">
+    {sidebar_logo_html}
+    <div style="font-size: 19px; font-weight: 700; letter-spacing: 1.5px; color: #F7F3EE;">GEL NAIL DB</div>
+</div>
+""", unsafe_allow_html=True)
+
+if mascot_b64:
+    st.sidebar.markdown(f"""
+    <div style="display: flex; align-items: center; gap: 12px; padding: 12px 14px; background: #34302C; border-radius: 14px; border: 1px solid #4A443E; margin-bottom: 16px;">
+        <img src="{mascot_b64}" style="width: 60px; height: 60px; border-radius: 12px; background: #FFFFFF; object-fit: cover; flex-shrink: 0;" />
+        <div>
+            <div style="font-size: 13px; font-weight: 700; color: #F5DEC9;">データベース案内猫</div>
+            <div style="font-size: 11px; color: #D8CFC7; line-height: 1.45; margin-top: 3px;">成分の調査はお任せにゃ！🐾</div>
+        </div>
+    </div>
+    """, unsafe_allow_html=True)
+
+st.sidebar.markdown(f"""
+<div style="padding: 10px 14px; background: #3B3530; border-radius: 10px; margin-bottom: 14px; font-size: 13px; color: #F3EFEA; text-align: center;">
+    🐾 登録済み成分：<strong>{len(db_data)}種類</strong>
+</div>
+""", unsafe_allow_html=True)
 
 search_filter = st.sidebar.text_input("データベース内を検索", placeholder="例: メタクリル酸")
-with st.sidebar.expander("登録済み全成分リスト", expanded=True):
+with st.sidebar.expander("🐾 登録済み全成分リスト", expanded=True):
     for item in db_data:
         if not search_filter or normalize_text(search_filter) in normalize_text(item['代表名']) or any(normalize_text(search_filter) in normalize_text(a) for a in item['別名リスト']):
             cat_tag = f" `[{item['区分']}]`" if item['区分'] in ('開始剤', '安定剤', '基剤') else ""
             st.caption(f"・**{item['代表名']}** ({item['表示用別名']}){cat_tag}")
 
-st.markdown("<h1>成分から導き出す、次世代の安全性評価プロファイル</h1>", unsafe_allow_html=True)
-st.markdown("<p style='color:#777; font-size: 15px; font-weight: 500; margin-bottom: 20px; letter-spacing: 1.5px;'>NAIL GEL INGREDIENT SIMULATOR</p>", unsafe_allow_html=True)
+# --- メインヘッダー（ロゴアイコン＋タイトル） ---
+header_icon_html = (
+    f'<img src="{icon_b64}" style="width: 64px; height: 64px; border-radius: 16px; background: #FFFFFF; padding: 4px; border: 1px solid #EAE4DC; box-shadow: 0 4px 12px rgba(0,0,0,0.05); object-fit: contain; flex-shrink: 0;" />'
+    if icon_b64 else ''
+)
+st.markdown(f"""
+<div style="display: flex; align-items: center; gap: 16px; margin-bottom: 22px;">
+    {header_icon_html}
+    <div>
+        <div style="font-size: 12px; font-weight: 700; color: #8C7A6B; letter-spacing: 2px; margin-bottom: 3px;">GEL NAIL DB &bull; INGREDIENT RISK SIMULATOR</div>
+        <h1 style="margin: 0; padding: 0;">成分から導き出す、次世代の安全性評価プロファイル</h1>
+    </div>
+</div>
+""", unsafe_allow_html=True)
 
 product_name = st.text_input("製品名（任意・レポートおよびログに反映されます）", key="product_name", placeholder="例: KLOS ベースジェル 01")
 
@@ -394,7 +508,7 @@ input_text = st.text_area("成分表（カンマまたは読点区切り）を�
 
 col1, col2 = st.columns([4, 1])
 with col1:
-    analyze_submitted = st.button("ANALYSIS / 解析を実行")
+    analyze_submitted = st.button("🐾 ANALYSIS / 解析を実行")
 with col2:
     st.button("CLEAR", on_click=clear_text)
 
@@ -472,8 +586,8 @@ if analyze_submitted:
         
         if safe_product_name:
             st.markdown(f"""
-            <div style="margin-bottom: 20px; padding: 14px 24px; background-color: #FFFFFF; border-left: 4px solid #232526; border-radius: 10px; box-shadow: 0 4px 15px rgba(0,0,0,0.03);">
-                <span style="font-size: 11px; font-weight: 600; color: #888; letter-spacing: 2px; display: block; margin-bottom: 4px;">TARGET PRODUCT / 評価対象製品</span>
+            <div style="margin-bottom: 20px; padding: 14px 24px; background-color: #FFFFFF; border-left: 4px solid #4A433E; border-radius: 10px; box-shadow: 0 4px 15px rgba(0,0,0,0.03);">
+                <span style="font-size: 11px; font-weight: 600; color: #8C7A6B; letter-spacing: 2px; display: block; margin-bottom: 4px;">TARGET PRODUCT / 評価対象製品</span>
                 <span style="font-size: 20px; font-weight: 500; color: #111; letter-spacing: 0.5px;">{safe_product_name}</span>
             </div>
             """, unsafe_allow_html=True)
@@ -514,7 +628,7 @@ if analyze_submitted:
         if total_risk_idx < 25.0 and max(ts1, ts2, ts3) >= 8.0:
             st.warning("⚠️ **単一リスク突出警告**: 総合リスクは低めですが、特定のリスク項目が極めて高い水準にあります。")
         
-        fig_total, _, _ = create_radar_chart(worst_mw, worst_ec3, worst_pii, title=f"全体のリスクバランス", figsize=(5.0, 5.0), font_size=10)
+        fig_total, _, _ = create_radar_chart(worst_mw, worst_ec3, worst_pii, title="全体のリスクバランス", figsize=(5.0, 5.0), font_size=10)
         
         _, center_col, _ = st.columns([1, 2, 1])
         with center_col:
@@ -558,7 +672,7 @@ if analyze_submitted:
                             plt.close(fig_indiv)
                             st.caption(f"MW: **{item['MW']} Da** | EC3: **{item['EC3']}%** | PII: **{item['PII']}**")
                             if item['備考']:
-                                st.markdown(f"<div style='font-size:11px; color:#666; padding:8px; background:#F9F9F9; border-radius:4px;'>{item['備考']}</div>", unsafe_allow_html=True)
+                                st.markdown(f"<div style='font-size:11px; color:#666; padding:8px; background:#FAF8F5; border-radius:6px;'>{item['備考']}</div>", unsafe_allow_html=True)
         
         # 最後に免責事項を配置
         disclaimer_html = """
